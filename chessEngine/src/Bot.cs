@@ -47,8 +47,10 @@ namespace ChessEngine
 
     public static class TT
     {
-        private const int Size = 0x1000000;
-        private const int SizeMask = Size - 1;
+        // 16M entries on desktop. In the browser (WebAssembly) that would be hundreds of MB,
+        // so the web build uses 512K entries instead.
+        private static readonly int Size = OperatingSystem.IsBrowser() ? 0x80000 : 0x1000000;
+        private static readonly ulong SizeMask = (ulong)(Size - 1);
         public static TTEntry[] Entries = new TTEntry[Size];
         public static int CacheHits = 0;
         private static int filledEntries = 0;
@@ -91,6 +93,20 @@ namespace ChessEngine
     public static class Bot
     {
         private const int Infinity = 2000000;
+
+        // Optional time limit, used by the web build. Off by default (DeadlineTicks = long.MaxValue),
+        // so Think() behaves exactly as before. When the deadline passes, Aborted is set and every
+        // Search/QuiescenceSearch call returns 0 immediately; the caller must discard that result.
+        public static long Nodes = 0;
+        public static long DeadlineTicks = long.MaxValue;
+        public static bool Aborted = false;
+
+        private static bool OutOfTime()
+        {
+            if (Aborted) return true;
+            if ((++Nodes & 2047) == 0 && Stopwatch.GetTimestamp() >= DeadlineTicks) Aborted = true;
+            return Aborted;
+        }
         public static Dictionary<(Board board, int depth, int a, int b, int c, int sideToMove), int> cache = new();
         public static int ScoreMove(Move m)
         {
@@ -113,6 +129,8 @@ namespace ChessEngine
 
         private static int QuiescenceSearch(Board b, int alpha, int beta)
         {
+            if (OutOfTime()) return 0;
+
             int standPat = b.GetBoardEval(includeHangingPieces: false);
             standPat = b.SideToMove == 0 ? standPat : -standPat;
 
@@ -159,6 +177,7 @@ namespace ChessEngine
                 b.MakeMove(moves[i]);
                 int score = -QuiescenceSearch(b, -beta, -alpha);
                 b.UnmakeMove();
+                if (Aborted) return 0;
 
                 if (score >= beta)
                 {
@@ -252,6 +271,8 @@ namespace ChessEngine
         {
             int originalAlpha = alpha;
 
+            if (OutOfTime()) return 0;
+
             if (TT.TryProbe(b.ZobristKey, depth, alpha, beta, out int ttScore, out Move ttBestMove))
             {
                 return ttScore;
@@ -283,6 +304,7 @@ namespace ChessEngine
                 b.EnPassantSquare = savedEP;
                 b.ZobristKey = savedKey;
 
+                if (Aborted) return 0;
                 if (nullScore >= beta)
                     return beta;
             }
@@ -357,6 +379,8 @@ namespace ChessEngine
                 }
 
                 b.UnmakeMove();
+
+                if (Aborted) return 0; // never store a half-searched score
 
                 if (score >= beta)
                 {

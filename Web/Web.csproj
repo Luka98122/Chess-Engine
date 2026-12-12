@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <!-- Browser build of the engine: `dotnet publish Web -c Release` (needs `dotnet workload install wasm-tools`). -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>ChessWeb</AssemblyName>
+    <RootNamespace>ChessWeb</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+
+    <!-- Compile the engine ahead of time to WebAssembly; the IL interpreter is far too slow for search. -->
+    <RunAOTCompilation>true</RunAOTCompilation>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <InvariantTimezone>true</InvariantTimezone>
+    <!-- The engine is loaded inside a Web Worker, where import maps don't exist, so keep stable file names. -->
+    <WasmFingerprintAssets>false</WasmFingerprintAssets>
+    <OverrideHtmlAssetPlaceholders>false</OverrideHtmlAssetPlaceholders>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\chessEngine\chessEngine.csproj" />
+  </ItemGroup>
+
+</Project>

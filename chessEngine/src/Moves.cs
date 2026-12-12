@@ -156,11 +156,14 @@ namespace ChessEngine
                 if (b.EnPassantSquare != -1)
                 {
                     int epSq = b.EnPassantSquare;
+                    int epFile = epSq % 8;
                     int fromLeft = epSq - 7;
                     int fromRight = epSq - 9;
-                    if (fromLeft >= 0 && (pawns & (1UL << fromLeft)) != 0)
+                    // The file checks stop a pawn on the far edge from "capturing" around the board
+                    // (e.g. a pawn on h4 taking en passant on a6).
+                    if (epFile != 7 && fromLeft >= 0 && (pawns & (1UL << fromLeft)) != 0)
                         moves[moveCount++] = new Move(fromLeft, epSq, 0, true) { IsEnPassant = true, CapturedPieceType = 6 };
-                    if (fromRight >= 0 && (pawns & (1UL << fromRight)) != 0)
+                    if (epFile != 0 && fromRight >= 0 && (pawns & (1UL << fromRight)) != 0)
                         moves[moveCount++] = new Move(fromRight, epSq, 0, true) { IsEnPassant = true, CapturedPieceType = 6 };
                 }
             }
@@ -213,11 +216,12 @@ namespace ChessEngine
                 if (b.EnPassantSquare != -1)
                 {
                     int epSq = b.EnPassantSquare;
+                    int epFile = epSq % 8;
                     int fromRight = epSq + 7;
                     int fromLeft = epSq + 9;
-                    if (fromRight < 64 && (pawns & (1UL << fromRight)) != 0)
+                    if (epFile != 0 && fromRight < 64 && (pawns & (1UL << fromRight)) != 0)
                         moves[moveCount++] = new Move(fromRight, epSq, 6, true) { IsEnPassant = true, CapturedPieceType = 0 };
-                    if (fromLeft < 64 && (pawns & (1UL << fromLeft)) != 0)
+                    if (epFile != 7 && fromLeft < 64 && (pawns & (1UL << fromLeft)) != 0)
                         moves[moveCount++] = new Move(fromLeft, epSq, 6, true) { IsEnPassant = true, CapturedPieceType = 0 };
                 }
             }

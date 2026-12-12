@@ -50,6 +50,22 @@ Co-developed with [Stribor Pavlović](https://github.com/spav-s).
 </div>
 
 
+## Play in the Browser
+
+The engine also runs in the browser: **[luka98122.com/projects/chess](https://luka98122.com/projects/chess/)**.
+The `Web/` project compiles the same `chessEngine` library to WebAssembly (ahead-of-time, via .NET's
+`wasm-tools` workload) and runs it in a Web Worker, so every move is calculated on the visitor's own
+device. The page around it is plain HTML, CSS and JavaScript.
+
+```bash
+dotnet workload install wasm-tools     # once
+dotnet publish Web -c Release          # output: Web/bin/Release/net10.0/publish/wwwroot
+```
+
+Serve that `wwwroot` folder with any static file server (it needs the `application/wasm` MIME type).
+In the browser the transposition table is 512K entries instead of 16M, and the search is stopped by a
+clock instead of a fixed depth.
+
 ## Build & Run
 
 ```pwsh
@@ -65,6 +81,7 @@ Or open `main.sln` in Visual Studio 2022+ and press F5.
 ```
 ├── main.sln
 ├── Puzzles.csv                         # Lichess training puzzles (1000 positions)
+├── Web/                                # Browser build (WebAssembly) + web UI
 ├── chessEngine/                        # Class library -- the chess engine
 │   └── src/
 │       ├── Main.cs                     # Board, Move, bitboard ops, incremental Zobrist, eval
