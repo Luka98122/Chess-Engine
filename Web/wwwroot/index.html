@@ -27,9 +27,8 @@
 
   <main class="stage">
     <section class="boardcol" aria-label="The game">
-      <div class="who" id="who-top"><span class="disc"></span><b class="nm">Engine</b><span class="caps"></span><span class="lead"></span><span class="aside"></span></div>
+      <div class="who" id="who-top"><span class="disc"></span><b class="nm">Engine</b><span class="caps"></span><span class="lead"></span><span class="aside"></span><span class="clock" title="Time spent on moves">0:00.0</span></div>
       <div class="table">
-        <div class="evalbar" id="evalbar" role="img" aria-label="Even"><i id="evalfill"></i></div>
         <div class="boardwrap">
           <div class="board" id="board" aria-label="Chess board"></div>
           <div class="promo hidden" id="promo" role="dialog" aria-label="Choose a piece to promote to"></div>
@@ -41,10 +40,17 @@
             </div>
             <button class="plain" id="over-close">Look at the board</button>
           </div>
+          <div class="over hidden" id="start" role="dialog" aria-labelledby="start-title">
+            <p id="start-title">Pick a side to start</p>
+            <div class="row">
+              <button class="btn primary" id="start-white">Play as White</button>
+              <button class="btn" id="start-black">Play as Black</button>
+            </div>
+          </div>
           <div class="veil" id="veil"><div class="spinner" aria-hidden="true"></div><span id="veil-text">Loading the engine…</span></div>
         </div>
       </div>
-      <div class="who" id="who-bottom"><span class="disc w"></span><b class="nm">You</b><span class="caps"></span><span class="lead"></span><span class="aside"></span></div>
+      <div class="who" id="who-bottom"><span class="disc w"></span><b class="nm">You</b><span class="caps"></span><span class="lead"></span><span class="aside"></span><span class="clock" title="Time spent on moves">0:00.0</span></div>
     </section>
 
     <aside class="panel">

@@ -25,9 +25,11 @@ let level = localStorage.getItem('chess_level') in LEVELS ? localStorage.getItem
 let busy = true;         // engine is loading or thinking
 let selected = -1;
 let gameId = 0;          // bumps on every new game so a late engine reply can be ignored
-let searchScore = null;  // last search result, from White's side
 let drag = null;
 let overClosed = false;  // the player dismissed the game-over card to look at the board
+let started = false;     // false until the visitor picks a side on the start card
+const clock = { w: 0, b: 0 }; // milliseconds each side has spent on its moves
+let ticking = null;      // { side, since } while a clock is running
 
 // ---------------------------------------------------------------- engine worker
 
@@ -65,7 +67,11 @@ function fail(detail) {
 async function onReady() {
   $('veil').classList.add('hidden');
   for (const id of ['new-white', 'new-black', 'flip']) $(id).disabled = false;
-  await newGame('w');
+  state = await call('NewGame', ''); // set the pieces up, then wait for the visitor to pick a side
+  busy = false;
+  render();
+  $('start').classList.remove('hidden');
+  $('start-white').focus({ preventScroll: true });
 }
 
 // ---------------------------------------------------------------- board
@@ -92,7 +98,7 @@ function buildBoard() {
 
 const sqName = (sq) => 'abcdefgh'[sq % 8] + (Math.floor(sq / 8) + 1);
 const isOwn = (ch) => ch !== '.' && (ch === ch.toUpperCase()) === (human === 'w');
-const canMove = () => state && !busy && state.status === 'playing' && state.turn === human;
+const canMove = () => started && state && !busy && state.status === 'playing' && state.turn === human;
 const targetsOf = (from) => (state ? state.moves.filter((m) => m[0] === from) : []);
 
 function render({ slide = false } = {}) {
@@ -121,8 +127,8 @@ function render({ slide = false } = {}) {
 
   if (slide && state.last) slidePiece(state.last[0], state.last[1]);
   renderStatus();
+  syncClock();
   renderPlayers();
-  renderEval();
   renderMoves();
   renderSearch();
   const humanMoves = human === 'w' ? Math.ceil(state.ply / 2) : Math.floor(state.ply / 2);
@@ -143,9 +149,10 @@ function renderStatus(override) {
   const el = $('status');
   el.className = 'status';
   if (override) { el.textContent = override; el.classList.add('think'); return; }
+  if (!started) { el.textContent = 'Pick a side to start.'; return; }
   const s = state.status, over = $('over');
   if (s === 'playing') {
-    if (state.turn === human) el.textContent = state.check ? "Your move. You're in check." : 'Your move.';
+    if (state.turn === human) el.textContent = state.check ? "Your move. You're in check." : state.ply === 0 ? 'Game started. Your move as White.' : 'Your move.';
     else { el.textContent = 'The engine is thinking…'; el.classList.add('think'); }
     overClosed = false;
     over.classList.add('hidden');
@@ -169,6 +176,28 @@ function renderStatus(override) {
   over.classList.remove('hidden');
   $('over-again').focus({ preventScroll: true });
 }
+
+// Each side's clock counts up while it is that side's move, like a stopwatch per player.
+const fmtClock = (ms) => { const t = Math.floor(ms / 100), s = Math.floor(t / 10); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}.${t % 10}`; };
+function stopClock() {
+  if (ticking) { clock[ticking.side] += performance.now() - ticking.since; ticking = null; }
+}
+function syncClock() {
+  const side = started && state.status === 'playing' ? state.turn : null;
+  if (!(ticking && ticking.side === side)) {
+    stopClock();
+    if (side) ticking = { side, since: performance.now() };
+  }
+  renderClocks();
+}
+function renderClocks() {
+  for (const [id, color] of [['who-top', flipped ? 'w' : 'b'], ['who-bottom', flipped ? 'b' : 'w']]) {
+    const el = $(id).querySelector('.clock'), live = !!ticking && ticking.side === color;
+    el.textContent = fmtClock(clock[color] + (live ? performance.now() - ticking.since : 0));
+    el.classList.toggle('on', live);
+  }
+}
+setInterval(renderClocks, 100);
 
 // The strips above and below the board: who sits there, what they have captured, and who is ahead on material.
 function renderPlayers() {
@@ -195,19 +224,6 @@ function renderPlayers() {
     el.querySelector('.lead').textContent = ahead > 0 ? `+${ahead}` : '';
     el.querySelector('.aside').innerHTML = !mine && thinking ? 'thinking <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>' : '';
   }
-}
-
-function renderEval() {
-  const cp = searchScore !== null ? searchScore : state.eval;
-  const mate = Math.abs(cp) >= 29000;
-  const share = mate ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.exp(-cp / 350));
-  $('evalfill').style.height = `${(share * 100).toFixed(1)}%`;
-  $('evalbar').classList.toggle('flip', flipped); // White's share grows from White's side of the board
-  const pawns = Math.abs(cp) / 100;
-  const text = mate ? (cp > 0 ? 'White has a forced checkmate' : 'Black has a forced checkmate')
-    : pawns < 0.15 ? 'The position is even' : `${cp > 0 ? 'White' : 'Black'} is ahead by ${pawns.toFixed(1)} pawns`;
-  $('evalbar').setAttribute('aria-label', text);
-  $('evalbar').title = text;
 }
 
 function renderMoves() {
@@ -243,8 +259,10 @@ async function newGame(color) {
   const mine = ++gameId;
   human = color;
   flipped = color === 'b';
-  selected = -1; searchScore = null; closePromo();
-  overClosed = false; $('over').classList.add('hidden');
+  selected = -1; closePromo();
+  overClosed = false; $('over').classList.add('hidden'); $('start').classList.add('hidden');
+  started = true;
+  ticking = null; clock.w = 0; clock.b = 0;
   busy = true;
   buildBoard();
   if (state) { renderStatus('Starting a new game…'); }
@@ -254,21 +272,28 @@ async function newGame(color) {
   $('saw').textContent = 'After its first move, the engine says here what it thinks of the position.';
   $('readout').textContent = '';
   render();
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) { // deal the pieces in, so a new game is plain to see
+    boardEl.classList.add('fresh');
+    setTimeout(() => { if (mine === gameId) boardEl.classList.remove('fresh'); }, 430);
+  }
   engineTurn();
 }
 
 async function engineTurn() {
   if (!state || state.status !== 'playing' || state.turn === human) return;
-  const mine = gameId, started = performance.now();
+  const mine = gameId, began = performance.now();
   busy = true; render();
   let s;
   try { s = await call('Think', LEVELS[level].ms, LEVELS[level].depth); }
   catch (err) { if (mine === gameId) fail(err.message); return; }
-  const wait = MIN_REPLY_MS - (performance.now() - started);
+  const wait = MIN_REPLY_MS - (performance.now() - began);
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   if (mine !== gameId) return;
   state = s; busy = false;
-  if (s.search) searchScore = s.search.score;
+  if (ticking && ticking.side !== human) { // charge the engine its real search time, not the pause added so replies don't look instant
+    clock[ticking.side] += s.search ? s.search.ms : performance.now() - ticking.since;
+    ticking = null;
+  }
   render({ slide: true });
 }
 
@@ -393,6 +418,8 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#promo,
 
 $('new-white').onclick = () => newGame('w');
 $('new-black').onclick = () => newGame('b');
+$('start-white').onclick = () => newGame('w');
+$('start-black').onclick = () => newGame('b');
 $('over-again').onclick = () => newGame(human);
 $('over-swap').onclick = () => newGame(human === 'w' ? 'b' : 'w');
 $('over-close').onclick = () => { overClosed = true; $('over').classList.add('hidden'); };
@@ -403,7 +430,7 @@ $('undo').onclick = async () => {
   busy = true; selected = -1; closePromo();
   const s = await call('Undo', Math.min(state.turn === human ? 2 : 1, state.ply));
   if (mine !== gameId) return;
-  state = s; busy = false; searchScore = null;
+  state = s; busy = false;
   render();
   engineTurn();
 };
