@@ -3,82 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chess engine · play it in your browser · Luka Marković</title>
+<title>Chess engine: play it in your browser · Luka Marković</title>
 <meta name="description" content="Play against a chess engine written from scratch in C#. It is compiled to WebAssembly and runs entirely on your device.">
 <link rel="canonical" href="https://luka98122.com/projects/chess/">
 <meta property="og:title" content="Play my chess engine in your browser">
 <meta property="og:description" content="A chess engine written from scratch in C#, compiled to WebAssembly. It runs on your device, not a server.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,300..800&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div class="wrap">
-  <nav class="crumbs"><a href="/">luka98122</a><span>/</span><a href="/projects">projects</a><span>/</span><b>chess</b></nav>
+<div class="page">
+  <header class="top">
+    <nav class="crumbs" aria-label="Breadcrumb"><a href="/">luka98122</a><span>/</span><a href="/projects">projects</a><span>/</span><span aria-current="page">chess</span></nav>
+    <div class="links"><a href="https://github.com/Luka98122/Chess-Engine" rel="noopener">Source on GitHub</a></div>
+  </header>
 
-  <h1>Play the engine. <em>It runs on your device.</em></h1>
-  <p class="lede">A chess engine written from scratch in C#, compiled to WebAssembly. Every move it makes is calculated in this tab; nothing is sent to a server.</p>
+  <div class="intro">
+    <h1>Play a chess engine that runs in this tab.</h1>
+    <p>Written from scratch in C# and compiled to WebAssembly. Every move it makes is worked out on your device, and nothing is sent to a server.</p>
+  </div>
 
-  <div class="grid">
-    <section class="card boardcard">
-      <div class="status" id="status" role="status" aria-live="polite">Loading the engine…</div>
-      <div class="boardwrap">
-        <div class="board" id="board" aria-label="Chess board"></div>
-        <div class="promo hidden" id="promo" role="dialog" aria-label="Choose a piece to promote to"></div>
-        <div class="veil" id="veil"><div class="spinner" aria-hidden="true"></div><span id="veil-text">Loading the engine…</span></div>
+  <main class="stage">
+    <section class="boardcol" aria-label="The game">
+      <div class="who" id="who-top"><span class="disc"></span><b class="nm">Engine</b><span class="caps"></span><span class="lead"></span><span class="aside"></span></div>
+      <div class="table">
+        <div class="evalbar" id="evalbar" role="img" aria-label="Even"><i id="evalfill"></i></div>
+        <div class="boardwrap">
+          <div class="board" id="board" aria-label="Chess board"></div>
+          <div class="promo hidden" id="promo" role="dialog" aria-label="Choose a piece to promote to"></div>
+          <div class="over hidden" id="over" role="dialog" aria-labelledby="over-title">
+            <p id="over-title"></p>
+            <div class="row">
+              <button class="btn primary" id="over-again">Play again</button>
+              <button class="btn" id="over-swap">Switch sides</button>
+            </div>
+            <button class="plain" id="over-close">Look at the board</button>
+          </div>
+          <div class="veil" id="veil"><div class="spinner" aria-hidden="true"></div><span id="veil-text">Loading the engine…</span></div>
+        </div>
       </div>
-      <div class="evalrow" title="Who is ahead, in pawns">
-        <div class="evalbar"><i id="evalfill"></i></div>
-        <span class="evalnum" id="evalnum">0.0</span>
-      </div>
+      <div class="who" id="who-bottom"><span class="disc w"></span><b class="nm">You</b><span class="caps"></span><span class="lead"></span><span class="aside"></span></div>
     </section>
 
-    <aside class="side">
-      <section class="card">
-        <div class="k">New game</div>
-        <div class="row">
-          <button class="btn primary" id="new-white" disabled>Play as White</button>
-          <button class="btn" id="new-black" disabled>Play as Black</button>
-        </div>
-        <div class="k gap">Engine strength</div>
-        <div class="seg" id="levels" role="radiogroup" aria-label="Engine strength">
+    <aside class="panel">
+      <section>
+        <p class="status" id="status" role="status" aria-live="polite">Loading the engine…</p>
+        <p class="saw" id="saw">After its first move, the engine says here what it thinks of the position.</p>
+        <p class="readout" id="readout"></p>
+      </section>
+
+      <section>
+        <h2>Moves</h2>
+        <ol class="moves" id="moves"><li class="empty">No moves yet.</li></ol>
+      </section>
+
+      <section>
+        <h2 id="strength-h">Engine strength</h2>
+        <div class="seg" id="levels" role="radiogroup" aria-labelledby="strength-h">
           <button role="radio" aria-checked="false" data-level="easy">Easy</button>
           <button role="radio" aria-checked="true" data-level="medium">Medium</button>
           <button role="radio" aria-checked="false" data-level="hard">Hard</button>
         </div>
+        <p class="note" id="level-note"></p>
         <div class="row gap">
           <button class="btn small" id="undo" disabled>Take back</button>
           <button class="btn small" id="flip" disabled>Flip board</button>
         </div>
       </section>
 
-      <section class="card">
-        <div class="k">What the engine saw</div>
-        <p class="saw" id="saw">It will show its work here after its first move.</p>
-        <div class="facts">
-          <div class="fact"><b id="f-depth">–</b><span>half-moves ahead</span></div>
-          <div class="fact"><b id="f-nodes">–</b><span>positions checked</span></div>
-          <div class="fact"><b id="f-time">–</b><span>seconds</span></div>
-          <div class="fact"><b id="f-speed">–</b><span>positions / second</span></div>
+      <section>
+        <h2>New game</h2>
+        <div class="row">
+          <button class="btn primary" id="new-white" disabled>Play as White</button>
+          <button class="btn" id="new-black" disabled>Play as Black</button>
         </div>
       </section>
-
-      <section class="card">
-        <div class="k">Moves</div>
-        <ol class="moves" id="moves"><li class="empty">No moves yet.</li></ol>
-      </section>
     </aside>
-  </div>
+  </main>
 
-  <section class="card how">
-    <div class="k">How it works</div>
-    <p><b>The board</b> is stored as twelve 64-bit numbers, one per kind of piece, so moves are generated with a handful of bit operations instead of loops over squares.</p>
-    <p><b>The search</b> looks ahead move by move and skips lines that can't beat what it has already found (alpha-beta), remembers positions it has seen before, and keeps going through captures so it doesn't stop in the middle of a trade.</p>
-    <p><b>In your browser</b> the same C# code runs as WebAssembly in a background thread. Each strength setting caps how far ahead it may look and how long it may think, so on Hard a faster device sees further.</p>
+  <section class="how" aria-label="How it works">
+    <div><h2>The board</h2><p>It is stored as twelve 64-bit numbers, one per kind of piece, so moves come from a handful of bit operations instead of loops over squares.</p></div>
+    <div><h2>The search</h2><p>It looks ahead move by move and skips lines that can't beat what it has already found. It remembers positions it has seen, and keeps going through captures so it never stops in the middle of a trade.</p></div>
+    <div><h2>In your browser</h2><p>The same C# code runs as WebAssembly in a background thread. Each strength caps how far ahead it may look and how long it may think, so on Hard a faster device sees further.</p></div>
   </section>
 
-  <footer>Engine by Luka Marković and <a href="https://github.com/spav-s" rel="noopener">Stribor Pavlović</a> · <a href="https://github.com/Luka98122/Chess-Engine" rel="noopener">source on GitHub</a> · <a href="/projects">← all projects</a></footer>
+  <footer>
+    <p>Engine by Luka Marković and <a href="https://github.com/spav-s" rel="noopener">Stribor Pavlović</a>.</p>
+    <p><a href="/projects">All projects</a></p>
+  </footer>
 </div>
 <script type="module" src="app.js"></script>
 </body>

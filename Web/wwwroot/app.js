@@ -10,6 +10,13 @@ const LEVELS = {
 const MIN_REPLY_MS = 450; // an instant reply feels like a glitch, so easy mode waits a beat
 const PROMO_ORDER = [4, 3, 2, 1]; // queen, rook, bishop, knight (engine piece numbers)
 const PIECE_NAMES = { P: 'pawn', N: 'knight', B: 'bishop', R: 'rook', Q: 'queen', K: 'king' };
+const PIECE_VALUE = { P: 1, N: 3, B: 3, R: 5, Q: 9 };
+const PIECES_AT_START = { P: 8, N: 2, B: 2, R: 2, Q: 1 };
+const LEVEL_NOTES = {
+  easy: 'Looks only 2 half-moves ahead, so it misses simple tactics.',
+  medium: 'Thinks for up to a second, at most 6 half-moves ahead.',
+  hard: 'Thinks for up to 3 seconds, at most 14 half-moves ahead.',
+};
 
 let state = null;        // last state reported by the engine
 let human = 'w';
@@ -20,6 +27,7 @@ let selected = -1;
 let gameId = 0;          // bumps on every new game so a late engine reply can be ignored
 let searchScore = null;  // last search result, from White's side
 let drag = null;
+let overClosed = false;  // the player dismissed the game-over card to look at the board
 
 // ---------------------------------------------------------------- engine worker
 
@@ -113,6 +121,7 @@ function render({ slide = false } = {}) {
 
   if (slide && state.last) slidePiece(state.last[0], state.last[1]);
   renderStatus();
+  renderPlayers();
   renderEval();
   renderMoves();
   renderSearch();
@@ -134,12 +143,16 @@ function renderStatus(override) {
   const el = $('status');
   el.className = 'status';
   if (override) { el.textContent = override; el.classList.add('think'); return; }
-  const s = state.status;
+  const s = state.status, over = $('over');
   if (s === 'playing') {
     if (state.turn === human) el.textContent = state.check ? "Your move. You're in check." : 'Your move.';
     else { el.textContent = 'The engine is thinking…'; el.classList.add('think'); }
-  } else if (s === 'checkmate') {
-    const won = state.winner === human;
+    overClosed = false;
+    over.classList.add('hidden');
+    return;
+  }
+  const won = s === 'checkmate' && state.winner === human;
+  if (s === 'checkmate') {
     el.textContent = won ? 'Checkmate. You win!' : 'Checkmate. The engine wins.';
     el.classList.add(won ? 'win' : 'lose');
   } else {
@@ -150,16 +163,51 @@ function renderStatus(override) {
       material: 'Draw: not enough pieces left to checkmate.',
     }[s] || 'Game over.';
   }
+  if (overClosed || !over.classList.contains('hidden')) return;
+  $('over-title').textContent = el.textContent;
+  over.classList.toggle('win', won);
+  over.classList.remove('hidden');
+  $('over-again').focus({ preventScroll: true });
+}
+
+// The strips above and below the board: who sits there, what they have captured, and who is ahead on material.
+function renderPlayers() {
+  const count = {};
+  for (const ch of state.board) if (ch !== '.') count[ch] = (count[ch] || 0) + 1;
+  let lead = 0; // White's material minus Black's, in pawns
+  for (const k in PIECE_VALUE) lead += PIECE_VALUE[k] * ((count[k] || 0) - (count[k.toLowerCase()] || 0));
+  const thinking = busy && state.status === 'playing' && state.turn !== human;
+
+  for (const [id, color] of [['who-top', flipped ? 'w' : 'b'], ['who-bottom', flipped ? 'b' : 'w']]) {
+    const el = $(id), mine = color === human, other = color === 'w' ? 'b' : 'w';
+    let caps = '';
+    for (const k of 'QRBNP') {
+      const taken = Math.max(0, PIECES_AT_START[k] - (count[other === 'w' ? k : k.toLowerCase()] || 0));
+      if (taken) caps += `<span class="grp ${other}">${`<img alt="" src="pieces/${other}${k}.png">`.repeat(taken)}</span>`;
+    }
+    const ahead = color === 'w' ? lead : -lead;
+    const html = [color, mine ? 'You' : 'Engine', caps, ahead > 0 ? `+${ahead}` : '', !mine && thinking ? 'thinking' : ''].join('|');
+    if (el.dataset.shown === html) continue; // unchanged: leave the images alone
+    el.dataset.shown = html;
+    el.querySelector('.disc').className = `disc ${color}`;
+    el.querySelector('.nm').textContent = mine ? 'You' : 'Engine';
+    el.querySelector('.caps').innerHTML = caps;
+    el.querySelector('.lead').textContent = ahead > 0 ? `+${ahead}` : '';
+    el.querySelector('.aside').innerHTML = !mine && thinking ? 'thinking <span class="dots" aria-hidden="true"><i></i><i></i><i></i></span>' : '';
+  }
 }
 
 function renderEval() {
   const cp = searchScore !== null ? searchScore : state.eval;
   const mate = Math.abs(cp) >= 29000;
   const share = mate ? (cp > 0 ? 1 : 0) : 1 / (1 + Math.exp(-cp / 350));
-  $('evalfill').style.width = `${(share * 100).toFixed(1)}%`;
+  $('evalfill').style.height = `${(share * 100).toFixed(1)}%`;
+  $('evalbar').classList.toggle('flip', flipped); // White's share grows from White's side of the board
   const pawns = Math.abs(cp) / 100;
-  $('evalnum').textContent = mate ? (cp > 0 ? 'White mates' : 'Black mates')
-    : pawns < 0.15 ? 'Even' : `${cp > 0 ? 'White' : 'Black'} +${pawns.toFixed(1)}`;
+  const text = mate ? (cp > 0 ? 'White has a forced checkmate' : 'Black has a forced checkmate')
+    : pawns < 0.15 ? 'The position is even' : `${cp > 0 ? 'White' : 'Black'} is ahead by ${pawns.toFixed(1)} pawns`;
+  $('evalbar').setAttribute('aria-label', text);
+  $('evalbar').title = text;
 }
 
 function renderMoves() {
@@ -185,10 +233,8 @@ function renderSearch() {
   else if (Math.abs(mine) < 15) view = 'It thinks the position is about even.';
   else view = `It thinks ${mine > 0 ? 'it is' : 'you are'} ahead by about ${(Math.abs(mine) / 100).toFixed(1)} pawn${Math.abs(mine) === 100 ? '' : 's'}.`;
   $('saw').innerHTML = `It played <b>${s.move}</b>. ${view}`;
-  $('f-depth').textContent = s.depth;
-  $('f-nodes').textContent = compact(s.nodes);
-  $('f-time').textContent = (s.ms / 1000).toFixed(2);
-  $('f-speed').textContent = s.ms > 0 ? compact(Math.round((s.nodes / s.ms) * 1000)) : '–';
+  const speed = s.ms > 0 ? ` That is ${compact(Math.round((s.nodes / s.ms) * 1000))} a second.` : '';
+  $('readout').textContent = `It looked ${s.depth} half-move${s.depth === 1 ? '' : 's'} ahead and checked ${compact(s.nodes)} positions in ${(s.ms / 1000).toFixed(2)} s.${speed}`;
 }
 
 // ---------------------------------------------------------------- playing
@@ -198,14 +244,15 @@ async function newGame(color) {
   human = color;
   flipped = color === 'b';
   selected = -1; searchScore = null; closePromo();
+  overClosed = false; $('over').classList.add('hidden');
   busy = true;
   buildBoard();
   if (state) { renderStatus('Starting a new game…'); }
   const s = await call('NewGame', '');
   if (mine !== gameId) return;
   state = s; busy = false;
-  $('saw').textContent = 'It will show its work here after its first move.';
-  for (const id of ['f-depth', 'f-nodes', 'f-time', 'f-speed']) $(id).textContent = '–';
+  $('saw').textContent = 'After its first move, the engine says here what it thinks of the position.';
+  $('readout').textContent = '';
   render();
   engineTurn();
 }
@@ -346,6 +393,9 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#promo,
 
 $('new-white').onclick = () => newGame('w');
 $('new-black').onclick = () => newGame('b');
+$('over-again').onclick = () => newGame(human);
+$('over-swap').onclick = () => newGame(human === 'w' ? 'b' : 'w');
+$('over-close').onclick = () => { overClosed = true; $('over').classList.add('hidden'); };
 $('flip').onclick = () => { flipped = !flipped; closePromo(); buildBoard(); render(); };
 $('undo').onclick = async () => {
   if (busy || !state) return;
@@ -362,6 +412,7 @@ function setLevel(name) {
   level = name;
   localStorage.setItem('chess_level', name);
   for (const b of $('levels').children) b.setAttribute('aria-checked', String(b.dataset.level === name));
+  $('level-note').textContent = LEVEL_NOTES[name];
 }
 for (const b of $('levels').children) b.onclick = () => setLevel(b.dataset.level);
 setLevel(level);
